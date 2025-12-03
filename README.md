@@ -171,6 +171,8 @@ data_P0_file      <- "Combined_projection_all_v2.csv"   # same as data_contra_fi
 ```
 Typical location: CSV_files/ (you can adjust the working directory logic or give full paths if needed).
 
-## 
+
+## 📝 License
+This work is licensed under the Creative Commons Attribution-NonCommercial-NoDerivatives 4.0 International License. https://creativecommons.org/licenses/by-nc-nd/4.0/
 
 
