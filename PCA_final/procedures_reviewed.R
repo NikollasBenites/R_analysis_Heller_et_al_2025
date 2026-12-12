@@ -55,29 +55,20 @@ suppressPackageStartupMessages({
   library(conflicted)
 })
 
-# --- Figure out where this script lives, setwd() there if running non-interactive
-if (!interactive()) {
-  this_file <- tryCatch(
-    normalizePath(sys.frames()[[1]]$ofile),
-    error = function(e) NA_character_
-  )
-  if (!is.na(this_file)) {
-    script_dir <- dirname(this_file)
-    message("Setting working directory to: ", script_dir)
-    setwd(script_dir)
-  } else {
-    script_dir <- getwd()
-    message("Could not detect script path, using getwd(): ", script_dir)
-  }
+# source() supplies ofile; Rscript supplies --file; an interactive run can start in PCA_final.
+source_files <- Filter(Negate(is.null), lapply(sys.frames(), function(frame) frame$ofile))
+file_arg <- grep("^--file=", commandArgs(FALSE), value = TRUE)
+script_dir <- if (length(source_files)) {
+  dirname(normalizePath(tail(source_files, 1)[[1]]))
+} else if (length(file_arg)) {
+  dirname(normalizePath(sub("^--file=", "", file_arg[1])))
 } else {
-  # you're in RStudio / console already
-  script_dir <- getwd()
-  message("Interactive session, using getwd(): ", script_dir)
+  getwd()
 }
-
+setwd(script_dir)
 # --- now that WD is correct, source helper functions from same folder ---
 source(file.path(script_dir, "mFun_reviewed.R"))
-message("Loaded myFun_reviewed.R")
+message("Loaded mFun_reviewed.R")
 
 # make sure dplyr::select and plotly::layout win
 conflicted::conflict_prefer("select", "dplyr")
@@ -107,29 +98,33 @@ data_iMNTB_inProgress <- "P4&6iMNTB_mapped_P9iMNTB_with_Features_Clusters.csv"
 
 #### 3. Load raw data and basic filtering #####################################
 
-df <- load_data(filename, make_id = FALSE)
+csv_dir <- Sys.getenv("HELLER_CSV_DIR", unset = file.path(script_dir, "..", "CSV_files"))
+# Older cloud setups stage the scripts separately and link this directory.
+if (!dir.exists(csv_dir) && !nzchar(Sys.getenv("HELLER_CSV_DIR"))) {
+  csv_dir <- "~/Documents/R_PCA_files/R_PCA_Heller_et_al_2025/CSV_files"
+}
+raw_cells <- load_data(filename, dir_path = csv_dir, make_id = FALSE)
+df <- raw_cells
 
 # Drop NA/NaN Latency rows if Latency exists
 if ("Latency" %in% colnames(df)) {
   df <- df[!is.na(df$Latency) & !is.nan(df$Latency), ]
 }
 
-combined_all_projection    <- load_data(combined_all_projection,  make_id = FALSE)
-data_contra_vp_p4_to_p9  <- load_data(data_contra_vp_p4_to_p9, make_id = FALSE)
+combined_all_projection    <- load_data(combined_all_projection, dir_path = csv_dir, make_id = FALSE)
+# Preserve the supplied projection, but flag cell identifiers whose source is unresolved.
+matched <- match(combined_all_projection$`Cell ID`, raw_cells$Cell_ID)
+group_conflicts <- sum(combined_all_projection$ID != raw_cells$ID[matched], na.rm = TRUE)
+pattern_conflicts <- sum(combined_all_projection$`Firing Pattern` != raw_cells$Firing_Pattern[matched], na.rm = TRUE)
+if (anyNA(matched) || group_conflicts || pattern_conflicts) {
+  warning(sprintf("Combined projection cell IDs: %d unmatched, %d group conflicts, %d firing-pattern conflicts. Verify cell identities against source records before interpreting individual-cell results.",
+                  sum(is.na(matched)), group_conflicts, pattern_conflicts), immediate. = TRUE)
+}
+data_contra_vp_p4_to_p9  <- load_data(data_contra_vp_p4_to_p9, dir_path = csv_dir, make_id = FALSE)
 data_contra_vp_p4_to_p9  <- merge_col_by_keys(data_contra_vp_p4_to_p9,df,merge_col = "Latency",key_col1 = "Cell_ID")
-data_iMNTB_inProgress <- load_data(data_iMNTB_inProgress, make_id = FALSE)
+data_iMNTB_inProgress <- load_data(data_iMNTB_inProgress, dir_path = csv_dir, make_id = FALSE)
 
 #### 3b. Basic data QC ########################################################
-
-required_cols_main <- c("ID", "Firing_Pattern",
-                        "Rinput","Tau","RMP","I thres.","AP amp","AP HW",
-                        "AP thres.","Max. dep.","Max. rep ","Sag")
-
-missing_main <- setdiff(required_cols_main, colnames(df))
-if (length(missing_main) > 0) {
-  warning("df is missing expected columns: ",
-          paste(missing_main, collapse = ", "))
-}
 
 if (!("Latency" %in% colnames(df))) {
   message("Note: 'Latency' column not found in df. Proceeding without Latency.")
@@ -174,33 +169,22 @@ m_firing <- df %>%
   as.data.frame()
 
 # Harmonize column names (Latency may or may not exist)
-if ("Latency" %in% colnames(df)) {
-  colnames(m) <- c(
-    "Rinput","Tau","RMP","I thres.","AP amp","AP HW","AP thres.",
-    "Max. dep.","Max. rep ","Sag","Latency"
-  )
-  colnames(m_ID) <- c(
-    "ID","Rinput","Tau","RMP","I thres.","AP amp","AP HW","AP thres.",
-    "Max. dep.","Max. rep ","Sag","Latency"
-  )
-  colnames(m_firing) <- c(
-    "ID","Firing Pattern","Rinput","Tau","RMP","I thres.","AP amp",
-    "AP HW","AP thres.","Max. dep.","Max. rep ","Sag","Latency"
-  )
-} else {
-  colnames(m) <- c(
-    "Rinput","Tau","RMP","I thres.","AP amp","AP HW","AP thres.",
-    "Max. dep.","Max. rep ","Sag"
-  )
-  colnames(m_ID) <- c(
-    "ID","Rinput","Tau","RMP","I thres.","AP amp","AP HW","AP thres.",
-    "Max. dep.","Max. rep ","Sag"
-  )
-  colnames(m_firing) <- c(
-    "ID","Firing Pattern","Rinput","Tau","RMP","I thres.","AP amp",
-    "AP HW","AP thres.","Max. dep.","Max. rep ","Sag"
-  )
+feature_names <- c(
+  Input_Resistance = "Rinput", Tau_Membrane = "Tau", Threshold_Current = "I thres.",
+  AP_Halfwidth = "AP HW", Max_DepolRate = "Max. dep.", Max_RepolRate = "Max. rep ",
+  AP_Amplitude = "AP amp", Voltage_Threshold = "AP thres.", RMP = "RMP",
+  Sag_90mV = "Sag", Latency = "Latency", Firing_Pattern = "Firing Pattern", ID = "ID"
+)
+label_features <- function(data) {
+  stopifnot(all(names(data) %in% names(feature_names)))
+  names(data) <- unname(feature_names[names(data)])
+  data
 }
+m <- label_features(m)
+m_ID <- label_features(m_ID)
+m_firing <- label_features(m_firing)
+stopifnot(!anyNA(df$Cell_ID), !anyDuplicated(df$Cell_ID))
+rownames(m_firing) <- df$Cell_ID
 
 # Split by "ID" which encodes Age_Group like "P4_iMNTB", etc.
 # Assumes split_by_variable(df, split_col="ID") returns a named list
@@ -249,7 +233,7 @@ if(1){
   m_ID_tmp   <- pca_in_P9$m_ID_tmp
   m_fire_tmp <- pca_in_P9$m_fire_tmp
   
-  ncp  <- 3
+  ncp  <- min(ncol(m_tmp), nrow(m_tmp) - 1L)
   dpca <- prcomp(m_tmp, scale. = TRUE, center = TRUE, retx = TRUE)
   res.pca <- FactoMineR::PCA(m_tmp, ncp = ncp, graph = FALSE)
 }
@@ -284,7 +268,6 @@ if(1){
     bar_color = "white",
     title     = "Scree Plot"
   )
-  print(p_scree)
   
   # cumulative variance
   p_cumvar <- plot_cumulative_var(
@@ -292,7 +275,6 @@ if(1){
     gradient   = c("lightblue", "grey30"),
     show_line  = FALSE
   )
-  print(p_cumvar)
   
   # k-means clusters in PC space
   clusters <- pca_clusters(
@@ -432,8 +414,8 @@ result_3D_age_p4_to_p9 <- kmeans_plotly_age2(
   scale_data       = FALSE,
   pca              = FALSE,
   nstart           = 25,
-  auto_select      = FALSE,
-  grid             = "cube"
+  n_clusters      = 3,
+  grid             = TRUE
 )
 
 #### 10. Contra side analysis #################################################
@@ -454,8 +436,8 @@ result_3D_combined_all_projection <- kmeans_plotly_age2(
   scale_data       = FALSE,
   pca              = FALSE,
   nstart           = 25,
-  auto_select      = FALSE,
-  grid             = "cube"
+  n_clusters      = 3,
+  grid             = TRUE
 )
 
 # Re-map clusters for downstream plotting (optional)
@@ -471,22 +453,11 @@ data_contra_vp_p4_to_p9 <- data_contra_vp_p4_to_p9 %>%
 
 data_iMNTB_vp_p4_to_p9 <- data_iMNTB_inProgress %>% select(-c(Dim.1:Dim.10))
 data_iMNTB_vp_p4_to_p9 <-  merge_col_by_keys(data_iMNTB_vp_p4_to_p9,df,merge_col = "Latency",key_col1= "ID",key_col2 = "RMP")
-colnames(data_iMNTB_vp_p4_to_p9) <- c(
-  "ID",
-  "RMP",
-  "Type",
-  "Firing Pattern",
-  "Rinput",
-  "Tau",
-  "I thres.",
-  "AP amp",
-  "AP HW",
-  "AP thres.",
-  "Max. dep.",
-  "Max. rep ",
-  "Sag",
-  "Cluster",
-  "Latency"
+data_iMNTB_vp_p4_to_p9 <- dplyr::rename(
+  data_iMNTB_vp_p4_to_p9, Rinput = `Input Resistance`, Tau = `Tau Membrane`,
+  `I thres.` = `Threshold Current`, `AP amp` = `AP Amplitude`, `AP HW` = `AP Halfwidth`,
+  `AP thres.` = `Voltage Threshold`, `Max. dep.` = `Max DepolRate`,
+  `Max. rep ` = `Max RepolRate`, Sag = `Sag 90mV`
 )
 
 # Re-map clusters for downstream plotting (optional)
@@ -527,9 +498,9 @@ closest_centroids_cells_euclidean <- kmeans_plotly_age3(
   scale_data        = FALSE,
   pca               = FALSE,
   nstart            = 25,
-  auto_select       = FALSE,
-  grid              = "cube",
-  distance_method   = "mahalanobis",
+  n_clusters       = 3,
+  grid              = TRUE,
+  distance_method   = "euclidean",
   top_n             = 5
 )
 
@@ -542,7 +513,7 @@ closest_centroids_cells_euclidean_pc1_pc2 <- kmeans_plotly_age3_2d(
   scale_data        = FALSE,
   pca               = FALSE,
   nstart            = 25,
-  auto_select       = FALSE,
+  n_clusters       = 3,
   grid              = TRUE,
   distance_method   = "euclidean",
   top_n             = 5,
@@ -557,7 +528,7 @@ closest_centroids_cells_euclidean_pc1_pc3 <- kmeans_plotly_age3_2d(
   scale_data        = FALSE,
   pca               = FALSE,
   nstart            = 25,
-  auto_select       = FALSE,
+  n_clusters       = 3,
   grid              = TRUE,
   distance_method   = "euclidean",
   top_n             = 5,
@@ -576,7 +547,7 @@ closest_centroids_cells_mahal_pc1_pc2 <- kmeans_plotly_age3_2d(
   scale_data        = FALSE,
   pca               = FALSE,
   nstart            = 25,
-  auto_select       = FALSE,
+  n_clusters       = 3,
   grid              = TRUE,
   distance_method   = "mahalanobis",
   top_n             = 5,
@@ -591,7 +562,7 @@ closest_centroids_cells_mahal_pc1_pc3 <- kmeans_plotly_age3_2d(
   scale_data        = FALSE,
   pca               = FALSE,
   nstart            = 25,
-  auto_select       = FALSE,
+  n_clusters       = 3,
   grid              = TRUE,
   distance_method   = "mahalanobis",
   top_n             = 5,
@@ -650,10 +621,10 @@ print(plots_euc$R2_heatmap)
 print(plots_euc$Significance_heatmap)
 
 # Save PERMANOVA heatmaps
-save_figure(plots_mahal$R2_heatmap,           "PERMANOVA_R2_mahalanobis.png")
-save_figure(plots_mahal$Significance_heatmap, "PERMANOVA_sig_mahalanobis.png")
-save_figure(plots_euc$R2_heatmap,             "PERMANOVA_R2_euclidean.png")
-save_figure(plots_euc$Significance_heatmap,   "PERMANOVA_sig_euclidean.png")
+save_figure(plots_mahal$R2_heatmap,           "PERMANOVA_R2_mahalanobis.pdf")
+save_figure(plots_mahal$Significance_heatmap, "PERMANOVA_sig_mahalanobis.pdf")
+save_figure(plots_euc$R2_heatmap,             "PERMANOVA_R2_euclidean.pdf")
+save_figure(plots_euc$Significance_heatmap,   "PERMANOVA_sig_euclidean.pdf")
 
 #### 13. Save analysis workspace snapshot ####################################
 saveRDS(
@@ -666,7 +637,9 @@ saveRDS(
     res_euclidean      = res_euclidean,
     closest_centroids_cells_euclidean = closest_centroids_cells_euclidean,
     closest_centroids_cells_euclidean_pc1_pc2 = closest_centroids_cells_euclidean_pc1_pc2,
-    closest_centroids_cells_mahal_pc1_pc2     = closest_centroids_cells_mahal_pc1_pc2
+    closest_centroids_cells_mahal_pc1_pc2     = closest_centroids_cells_mahal_pc1_pc2,
+    closest_centroids_cells_euclidean_pc1_pc3 = closest_centroids_cells_euclidean_pc1_pc3,
+    closest_centroids_cells_mahal_pc1_pc3     = closest_centroids_cells_mahal_pc1_pc3
   ),
   file = file.path(script_dir, "analysis_snapshot.rds")
 )

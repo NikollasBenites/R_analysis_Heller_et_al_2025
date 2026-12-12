@@ -42,18 +42,15 @@ The master workflow lives in `procedures_reviewed.R`. Conceptually it does this:
 All of those steps are already coded in `procedures_reviewed.R`.
 
 ---
-## ⚙️ Quick Start
-```
-# Clone this repository
-git clone https://github.com/NikollasBenites/R_analysis_Heller_et_al_2025.git
-setwd("R_analysis_Heller_et_al_2025")
+## Quick start
 
-# Install dependencies (once)
-source("install_dependencies.R")   # or copy install block manually
+From the repository root, install the R packages listed below and run the reviewed driver.
 
-# Run full analysis pipeline
-source("procedures_reviewed.R")
+```sh
+Rscript --vanilla PCA_final/procedures_reviewed.R
 ```
+
+The driver reads `CSV_files/`, writes four heatmap PDFs under `PCA_final/fig_output/`, and replaces `PCA_final/analysis_snapshot.rds`. To retain the snapshot, copy both reviewed scripts to a fresh directory and set `HELLER_CSV_DIR` to the absolute input directory before running the copy. The driver specifies three clusters. See [the results review](RESULTS_REVIEW.md) for changes to cell identifiers, projections and statistics, and the outstanding P2 provenance issue.
 
 ## 📁 Repository Contents
 
@@ -145,7 +142,7 @@ suppressPackageStartupMessages({
 })
 ```
 
-The script then explicitly sets conflict preferences so we don’t get filter / select ambiguity:
+Install missing packages with this R block.
 ```
 required_packages <- c(
   "dplyr","tidyr","readr",
@@ -153,24 +150,20 @@ required_packages <- c(
   "RColorBrewer","viridis","plotly",
   "FactoMineR","factoextra","vegan",
   "ggcorrplot","corrplot","FactoInvestigate",
-  "conflicted"
+  "conflicted", "GGally", "ape", "dendextend", "gghalves", "pvclust", "robustbase"
 )
 
 install.packages(setdiff(required_packages, rownames(installed.packages())))
 ```
 ## 📂 Input data
 
-These CSV files are expected by procedures_reviewed.R:
-```
-filename          <- "TeNT_Ephys_latency.csv"
-danPCscores       <- "PCA_Scores_Clusters.csv"
-projected_data    <- "P4_P6_project_P9.csv"
-data_contra_file  <- "Combined_projection_all_v2.csv"
-data_contra_vp_fn <- "data_contra_vp.csv"
-data_P0_file      <- "Combined_projection_all_v2.csv"   # same as data_contra_file, but used when including P0 
-```
-Typical location: CSV_files/ (you can adjust the working directory logic or give full paths if needed).
+The active driver reads four files from `CSV_files/`.
 
+- `TeNT_Ephys_latency.csv` supplies electrophysiology and firing patterns.
+- `Combined_projection_all_v2.csv` supplies the all-age PC coordinates used for PERMANOVA and centroid analyses.
+- `data_contra_vp.csv` and `P4&6iMNTB_mapped_P9iMNTB_with_Features_Clusters.csv` supply the two violin-plot cohorts.
+
+`PCA_Scores_Clusters.csv` and `P4_P6_project_P9.csv` are additional exports.
 
 ## 📝 License
 This work is licensed under the Creative Commons Attribution-NonCommercial-NoDerivatives 4.0 International License. https://creativecommons.org/licenses/by-nc-nd/4.0/

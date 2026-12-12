@@ -133,7 +133,7 @@ plot_pca <- function(
     ylab(pc2_label) +
     theme_minimal() +
     theme(
-      text = element_text(family = "Arial", colour = "black", size = 16),
+      text = element_text(family = "sans", colour = "black", size = 16),
       plot.title = element_text(hjust = 0.5, size = 20),
       panel.grid.major = element_line(color = "gray90"),
       legend.direction = "vertical",
@@ -214,6 +214,7 @@ plot_pca_scree <- function(
   
   pb <- factoextra::fviz_screeplot(
     res.pca,
+    ncp = nrow(eigenvalues),
     addlabels = TRUE,
     barfill = bar_fill,
     barcolor = bar_color,
@@ -223,7 +224,7 @@ plot_pca_scree <- function(
   ) +
     theme_minimal() +
     theme(
-      text = element_text(family = "Arial", colour = "black", size = 16),
+      text = element_text(family = "sans", colour = "black", size = 16),
       plot.title = element_text(hjust = 0.5, size = 20)
     )
   
@@ -437,6 +438,7 @@ plot_clusters <- function(
     # Ellipse per group (1 SD-ish since level = 0.68)
     stat_ellipse(
       aes(color = !!sym_ellipse, fill = !!sym_ellipse),
+      geom        = "polygon",
       type        = "norm",
       level       = 0.68,
       alpha       = 0.15,
@@ -467,7 +469,7 @@ plot_clusters <- function(
       panel.border    = element_rect(color = "black", fill = NA, linewidth = 0.6),
       legend.position = "right",
       plot.title      = element_text(hjust = 0.5, size = 18),
-      text            = element_text(family = "Arial", colour = "black")
+      text            = element_text(family = "sans", colour = "black")
     )
   
   return(p)
@@ -531,7 +533,7 @@ plot_clusters_simple <- function(
       panel.border = element_rect(color = "black", fill = NA, linewidth = 0.6),
       legend.position = "right",
       plot.title = element_text(hjust = 0.5, size = 18),
-      text = element_text(family = "Arial", colour = "black")
+      text = element_text(family = "sans", colour = "black")
     )
   
   return(p)
@@ -2831,7 +2833,7 @@ plot_pca_fviz <- function(
       fill  = if (!is.null(color_vec)) deparse(substitute(color_by)) else NULL
     ) +
     theme(
-      text          = element_text(family = "Arial", colour = "black", size = 16),
+      text          = element_text(family = "sans", colour = "black", size = 16),
       plot.title    = element_text(hjust = 0.5, size = 20),
       legend.position = if (show_legend) "right" else "none"
     )
@@ -3901,7 +3903,8 @@ kmeans_plotly_age2 <- function(data,
                                         seed = 123,
                                         scale_data = TRUE,
                                         nstart = 25,
-                                        grid = TRUE) {
+                                        grid = TRUE,
+    n_clusters = NULL) {
   # deps (assume you've already library()'d these in the script,
   # but reload here for safety if someone runs standalone)
   library(dplyr)
@@ -3924,38 +3927,42 @@ kmeans_plotly_age2 <- function(data,
   
   # 2. K-means elbow # ----------------------------
   
-  wss <- sapply(1:max_clusters, function(k) {
-    kmeans(scaled_data, centers = k, nstart = nstart)$tot.withinss
-  })
-  
-  if (auto_select) {
-    elbow <- diff(diff(wss))
-    optimal_clusters <- which.min(elbow) + 1
-    if (length(optimal_clusters) == 0 || is.na(optimal_clusters)) {
-      optimal_clusters <- 2
-    }
+  if (!is.null(n_clusters)) {
+    optimal_clusters <- n_clusters
   } else {
-    # show elbow plot to console
-    print(
-      ggplot(
-        data.frame(Clusters = 1:max_clusters, WSS = wss),
-        aes(x = Clusters, y = WSS)
-      ) +
-        geom_line() +
-        geom_point() +
-        scale_x_continuous(breaks = 1:max_clusters) +
-        labs(
-          title = "Elbow Method for Optimal Number of Clusters",
-          x = "Number of Clusters",
-          y = "Within-Cluster Sum of Squares"
+    wss <- sapply(1:max_clusters, function(k) {
+      kmeans(scaled_data, centers = k, nstart = nstart)$tot.withinss
+    })
+
+    if (auto_select) {
+      elbow <- diff(diff(wss))
+      optimal_clusters <- which.min(elbow) + 1
+      if (length(optimal_clusters) == 0 || is.na(optimal_clusters)) {
+        optimal_clusters <- 2
+      }
+    } else {
+      # show elbow plot to console
+      print(
+        ggplot(
+          data.frame(Clusters = 1:max_clusters, WSS = wss),
+          aes(x = Clusters, y = WSS)
         ) +
-        theme_minimal()
-    )
-    optimal_clusters <- as.integer(
-      readline(prompt = "Enter optimal number of clusters: ")
-    )
-    if (is.na(optimal_clusters) || optimal_clusters < 1) {
-      optimal_clusters <- 2
+          geom_line() +
+          geom_point() +
+          scale_x_continuous(breaks = 1:max_clusters) +
+          labs(
+            title = "Elbow Method for Optimal Number of Clusters",
+            x = "Number of Clusters",
+            y = "Within-Cluster Sum of Squares"
+          ) +
+          theme_minimal()
+      )
+      optimal_clusters <- as.integer(
+        readline(prompt = "Enter optimal number of clusters: ")
+      )
+      if (is.na(optimal_clusters) || optimal_clusters < 1) {
+        optimal_clusters <- 2
+      }
     }
   }
   
@@ -4475,7 +4482,8 @@ kmeans_plotly_age3 <- function(data,
                                grid = TRUE,
                                distance_method = c("euclidean", "mahalanobis"),
                                top_n = 5,
-                               md_eps = 1e-6) {
+                               md_eps = 1e-6,
+    n_clusters = NULL) {
   library(dplyr)
   library(plotly)
   library(RColorBrewer)
@@ -4492,31 +4500,35 @@ kmeans_plotly_age3 <- function(data,
   scaled_data  <- if (scale_data) scale(numeric_data) else numeric_data
   
   # --- elbow / choose k -------------------------------------------------------
-  wss <- sapply(1:max_clusters, function(k) {
-    kmeans(scaled_data, centers = k, nstart = nstart)$tot.withinss
-  })
-  
-  if (auto_select) {
-    elbow <- diff(diff(wss))
-    optimal_clusters <- which.min(elbow) + 1
-    if (length(optimal_clusters) == 0 || is.na(optimal_clusters)) {
-      optimal_clusters <- 2
-    }
+  if (!is.null(n_clusters)) {
+    optimal_clusters <- n_clusters
   } else {
-    print(
-      ggplot(data.frame(Clusters = 1:max_clusters, WSS = wss),
-             aes(x = Clusters, y = WSS)) +
-        geom_line() + geom_point() +
-        scale_x_continuous(breaks = 1:max_clusters) +
-        labs(title = "Elbow Method for Optimal Number of Clusters",
-             x = "Number of Clusters", y = "Within-Cluster Sum of Squares") +
-        theme_minimal()
-    )
-    optimal_clusters <- as.integer(
-      readline(prompt = "Enter optimal number of clusters: ")
-    )
-    if (is.na(optimal_clusters) || optimal_clusters < 1) {
-      optimal_clusters <- 2
+    wss <- sapply(1:max_clusters, function(k) {
+      kmeans(scaled_data, centers = k, nstart = nstart)$tot.withinss
+    })
+
+    if (auto_select) {
+      elbow <- diff(diff(wss))
+      optimal_clusters <- which.min(elbow) + 1
+      if (length(optimal_clusters) == 0 || is.na(optimal_clusters)) {
+        optimal_clusters <- 2
+      }
+    } else {
+      print(
+        ggplot(data.frame(Clusters = 1:max_clusters, WSS = wss),
+               aes(x = Clusters, y = WSS)) +
+          geom_line() + geom_point() +
+          scale_x_continuous(breaks = 1:max_clusters) +
+          labs(title = "Elbow Method for Optimal Number of Clusters",
+               x = "Number of Clusters", y = "Within-Cluster Sum of Squares") +
+          theme_minimal()
+      )
+      optimal_clusters <- as.integer(
+        readline(prompt = "Enter optimal number of clusters: ")
+      )
+      if (is.na(optimal_clusters) || optimal_clusters < 1) {
+        optimal_clusters <- 2
+      }
     }
   }
   
@@ -4658,7 +4670,7 @@ kmeans_plotly_age3 <- function(data,
         dif <- sweep(X, 2, center_vec, "-")
         return(sqrt(rowSums(dif^2)))
       }
-      return(mahalanobis(X, center = center_vec, cov = cov_try))
+      return(sqrt(mahalanobis(X, center = center_vec, cov = cov_try)))
     }
   }
   
@@ -4797,7 +4809,7 @@ kmeans_plotly_age3 <- function(data,
       base_col <- pick_color(current_age, current_group)
       halo_col <- hex_to_rgba(base_col, alpha = 0.15)
       
-      ell_inner <- generate_ellipsoid(center, cov_matrix, scale_mult = 0.2)
+      ell_inner <- generate_ellipsoid(center, cov_matrix, scale_mult = 1)
       ell_outer <- generate_ellipsoid(center, cov_matrix, scale_mult = 2)
       
       # inner core (matte)
@@ -5094,7 +5106,8 @@ kmeans_plotly_age3_2d <- function(
     dim_pair         = c("PC1", "PC2"),
     ellipse_level    = 1,
     inclusion_scope  = c("within","global")
-) {
+,
+    n_clusters = NULL) {
   library(dplyr)
   library(ggplot2)
   library(plotly)
@@ -5141,7 +5154,7 @@ kmeans_plotly_age3_2d <- function(
     } else {
       if (is.null(cov_mat)) stop("cov_mat is required for Mahalanobis")
       cov_pd <- make_pd(cov_mat, eps = md_eps)
-      mahalanobis(X, center = center_vec, cov = cov_pd)
+      sqrt(mahalanobis(X, center = center_vec, cov = cov_pd))
     }
   }
   
@@ -5180,36 +5193,40 @@ kmeans_plotly_age3_2d <- function(
   scaled_for_km <- if (scale_data) scale(numeric_data) else as.matrix(numeric_data)
   
   # elbow WSS
-  wss <- sapply(1:max_clusters, function(k) {
-    stats::kmeans(scaled_for_km, centers = k, nstart = nstart)$tot.withinss
-  })
-  
-  if (auto_select) {
-    elbow <- diff(diff(wss))
-    optimal_clusters <- which.min(elbow) + 1
-    if (length(optimal_clusters) == 0 || is.na(optimal_clusters)) optimal_clusters <- 2
+  if (!is.null(n_clusters)) {
+    optimal_clusters <- n_clusters
   } else {
-    print(
-      ggplot(
-        data.frame(Clusters = 1:max_clusters, WSS = wss),
-        aes(Clusters, WSS)
-      ) +
-        geom_line() +
-        geom_point() +
-        scale_x_continuous(breaks = 1:max_clusters) +
-        labs(
-          title = "Elbow Method for Optimal Number of Clusters",
-          x = "Number of Clusters",
-          y = "Within-Cluster Sum of Squares"
-        ) +
-        theme_minimal()
-    )
-    if (interactive()) {
-      optimal_clusters <- as.integer(readline("Enter optimal number of clusters: "))
-      if (is.na(optimal_clusters) || optimal_clusters < 1) optimal_clusters <- 2
+    wss <- sapply(1:max_clusters, function(k) {
+      stats::kmeans(scaled_for_km, centers = k, nstart = nstart)$tot.withinss
+    })
+
+    if (auto_select) {
+      elbow <- diff(diff(wss))
+      optimal_clusters <- which.min(elbow) + 1
+      if (length(optimal_clusters) == 0 || is.na(optimal_clusters)) optimal_clusters <- 2
     } else {
-      warning("Non-interactive session; defaulting optimal_clusters = 2")
-      optimal_clusters <- 2
+      print(
+        ggplot(
+          data.frame(Clusters = 1:max_clusters, WSS = wss),
+          aes(Clusters, WSS)
+        ) +
+          geom_line() +
+          geom_point() +
+          scale_x_continuous(breaks = 1:max_clusters) +
+          labs(
+            title = "Elbow Method for Optimal Number of Clusters",
+            x = "Number of Clusters",
+            y = "Within-Cluster Sum of Squares"
+          ) +
+          theme_minimal()
+      )
+      if (interactive()) {
+        optimal_clusters <- as.integer(readline("Enter optimal number of clusters: "))
+        if (is.na(optimal_clusters) || optimal_clusters < 1) optimal_clusters <- 2
+      } else {
+        warning("Non-interactive session; defaulting optimal_clusters = 2")
+        optimal_clusters <- 2
+      }
     }
   }
   
@@ -5563,16 +5580,10 @@ compute_factomineR_pca_and_project <- function(df_orig,
   sds   <- res.pca$call$ecart.type
   
   df_scaled <- scale(df_orig, center = means, scale = sds)
-  eigenvectors <- res.pca$var$coord
-  eigenvalues  <- res.pca$eig[, 1]
-  
-  PC_scores_raw <- as.matrix(df_scaled) %*% as.matrix(eigenvectors)
-  PC_scores     <- sweep(PC_scores_raw, 2, sqrt(eigenvalues), "*")
-  
-  sign_correction <- diag(sign(stats::cor(PC_scores, res.pca$ind$coord)))
-  PC_scores <- PC_scores %*% sign_correction
-  rownames(PC_scores) <- rownames(df_orig)
-  
+  rotation <- res.pca$svd$V[, seq_len(ncol(res.pca$ind$coord)), drop = FALSE]
+  PC_scores <- df_scaled %*% rotation
+  dimnames(PC_scores) <- dimnames(res.pca$ind$coord)
+
   identical_check <- all.equal(PC_scores, res.pca$ind$coord, tolerance = 1e-6)
   
   projected_scores <- NULL
@@ -5580,9 +5591,8 @@ compute_factomineR_pca_and_project <- function(df_orig,
     if (!identical(colnames(new_data), colnames(df_orig)))
       stop("Column names of new_data must match df_orig exactly (same order).")
     new_scaled <- scale(new_data, center = means, scale = sds)
-    new_proj <- as.matrix(new_scaled) %*% as.matrix(eigenvectors)
-    new_proj <- sweep(new_proj, 2, sqrt(eigenvalues), "*") %*% sign_correction
-    rownames(new_proj) <- rownames(new_data)
+    new_proj <- new_scaled %*% rotation
+    colnames(new_proj) <- colnames(PC_scores)
     projected_scores <- new_proj
   }
   
@@ -5662,35 +5672,11 @@ pca_project_single <- function(control_data,
                                reflect = FALSE) {
   engine <- match.arg(engine)
   
-  if (engine == "prcomp") {
-    pca_fit <- prcomp(control_data, center = TRUE, scale. = TRUE)
-    loadings <- pca_fit$rotation
-    center <- colMeans(control_data)
-    scale_sd <- apply(control_data, 2, sd)
-    ctrl_scores <- pca_fit$x
-  } else {
-    pca_fit <- FactoMineR::PCA(control_data, scale.unit = TRUE,
-                               ncp = ncol(control_data), graph = FALSE)
-    eigvals <- sqrt(pca_fit$eig[, 1])
-    loadings <- sweep(pca_fit$var$coord, 2, eigvals, "/")
-    center <- colMeans(control_data)
-    scale_sd <- apply(control_data, 2, sd)
-    ctrl_scores <- pca_fit$ind$coord
-    if (reflect) {
-      pr_ref <- prcomp(control_data, center = TRUE, scale. = TRUE)
-      corr_sign <- diag(sign(stats::cor(loadings, pr_ref$rotation)))
-      loadings <- loadings %*% corr_sign
-      ctrl_scores <- ctrl_scores %*% corr_sign
-    }
-  }
-  
-  new_std <- sweep(new_data, 2, center, "-")
-  new_std <- sweep(new_std, 2, scale_sd, "/")
-  new_scores <- as.matrix(new_std) %*% as.matrix(loadings)
-  
-  colnames(ctrl_scores) <- paste0("PC", seq_len(ncol(ctrl_scores)))
-  colnames(new_scores) <- paste0("PC", seq_len(ncol(new_scores)))
-  
+  fit <- pca_project_multi(control_data, list(Projected = new_data), engine, reflect)
+  pca_fit <- fit$pca_fit
+  ctrl_scores <- fit$Control
+  new_scores <- fit$Projected
+
   ctrl_df <- as.data.frame(ctrl_scores)
   new_df  <- as.data.frame(new_scores)
   ctrl_df$Group <- "Control"
@@ -5748,19 +5734,19 @@ pca_project_multi <- function(control_data,
   } else {
     pca_fit <- FactoMineR::PCA(control_data, scale.unit = TRUE,
                                ncp = ncol(control_data), graph = FALSE)
-    eigvals <- sqrt(pca_fit$eig[, 1])
-    loadings <- sweep(pca_fit$var$coord, 2, eigvals, "/")
-    center <- colMeans(control_data)
-    scale_sd <- apply(control_data, 2, sd)
+    loadings <- pca_fit$svd$V[, seq_len(ncol(pca_fit$ind$coord)), drop = FALSE]
+    center <- pca_fit$call$centre
+    scale_sd <- pca_fit$call$ecart.type
     ctrl_scores <- pca_fit$ind$coord
     if (reflect) {
       pr_ref <- prcomp(control_data, center = TRUE, scale. = TRUE)
-      corr_sign <- diag(sign(stats::cor(loadings, pr_ref$rotation)))
-      loadings <- loadings %*% corr_sign
-      ctrl_scores <- ctrl_scores %*% corr_sign
+      axes <- seq_len(ncol(ctrl_scores))
+      signs <- sign(diag(stats::cor(ctrl_scores, pr_ref$x[, axes, drop = FALSE])))
+      loadings <- sweep(loadings, 2, signs, "*")
+      ctrl_scores <- sweep(ctrl_scores, 2, signs, "*")
     }
   }
-  
+
   colnames(ctrl_scores) <- paste0("PC", seq_len(ncol(ctrl_scores)))
   results <- list(Control = ctrl_scores, pca_fit = pca_fit)
   
@@ -5826,27 +5812,14 @@ multi_pca_projection_factominer <- function(control_data,
     graph      = FALSE
   )
   
-  # Extract scaling + loadings
-  control_mean       <- colMeans(control_data)
-  control_sd         <- apply(control_data, 2, sd)
-  facto_loadings_raw <- control_pca$var$coord       # loadings scaled by sqrt(eig)
-  ctrl_scores_facto  <- control_pca$ind$coord       # coordinates in PCA space
-  eig_sqrt           <- sqrt(control_pca$eig[, 1])  # sqrt eigenvalues
-  
-  # Undo FactoMineR scaling to get prcomp-like rotations
-  # Each loading column / sqrt(eigenvalue)
-  corrected_loadings <- sweep(facto_loadings_raw, 2, eig_sqrt, "/")
-  
-  # Optionally reflect axes so they align with prcomp orientation
+  ctrl_scores_facto <- control_pca$ind$coord
   if (isTRUE(reflect)) {
     pr_ref <- prcomp(control_data, center = TRUE, scale. = TRUE)
-    # correlate columns between corrected_loadings and prcomp rotation
-    reflection_vector <- diag(sign(stats::cor(corrected_loadings, pr_ref$rotation)))
-    sign_flip <- reflection_vector
-    corrected_loadings   <- sweep(corrected_loadings,   2, sign_flip, "*")
-    ctrl_scores_facto    <- sweep(ctrl_scores_facto,    2, sign_flip, "*")
+    axes <- seq_len(ncol(ctrl_scores_facto))
+    sign_flip <- sign(diag(stats::cor(ctrl_scores_facto, pr_ref$x[, axes, drop = FALSE])))
+    ctrl_scores_facto <- sweep(ctrl_scores_facto, 2, sign_flip, "*")
   }
-  
+
   # Name PCs consistently
   control_scores_df <- as.data.frame(ctrl_scores_facto)
   colnames(control_scores_df) <- paste0("PC", seq_len(ncol(control_scores_df)))
@@ -5868,13 +5841,8 @@ multi_pca_projection_factominer <- function(control_data,
       )
     }
     
-    # standardize with control stats
-    new_std <- sweep(new_df, 2, control_mean, "-")
-    new_std <- sweep(new_std, 2, control_sd,   "/")
-    
-    # project into PCA space
-    new_scores <- as.matrix(new_std) %*% as.matrix(corrected_loadings)
-    
+    new_scores <- stats::predict(control_pca, newdata = new_df)$coord
+
     # apply same reflection if needed
     if (isTRUE(reflect)) {
       new_scores <- sweep(new_scores, 2, sign_flip, "*")
@@ -5960,7 +5928,7 @@ plot_pca_projection <- function(projected_results) {
   }
   
   # Cholesky → inverse transform
-  C <- chol(S, pivot = TRUE)
+  C <- chol(S)
   invC <- backsolve(C, diag(ncol(X)))
   
   # Return whitened coordinates
@@ -6023,6 +5991,9 @@ pairwise_permanova_custom <- function(X,
     stop("Package 'vegan' is required. install.packages('vegan')")
   }
   
+  if (tolower(method) == "mahalanobis" && !recompute_cov_for_pairs && is.null(pooled_cov)) {
+    pooled_cov <- if (robust) robustbase::covMcd(X)$cov else stats::cov(X)
+  }
   groups <- as.factor(groups)
   lvls   <- levels(groups)
   combs  <- utils::combn(lvls, 2, simplify = FALSE)
@@ -6173,6 +6144,9 @@ permanova_after_kmeans <- function(
   }
   
   # --- global distance matrix ----------------------------------------------
+  if (tolower(distance) == "mahalanobis" && is.null(pooled_cov)) {
+    pooled_cov <- if (robust) robustbase::covMcd(X)$cov else stats::cov(X)
+  }
   d <- .compute_distance(
     X,
     method     = distance,
@@ -6311,7 +6285,7 @@ plot_permanova_heatmaps <- function(res,
       sep = " vs "
     ) %>%
     mutate(
-      log_padj = -log10(p_adj + 1e-6),
+      log_padj = -log10(p_adj),
       # Asterisk notation based on BOTH adj p and effect size
       sig = dplyr::case_when(
         p_adj < 0.05 & R2 >= 0.40 ~ "***",   # very strong
